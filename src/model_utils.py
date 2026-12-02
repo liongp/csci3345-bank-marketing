@@ -1,15 +1,41 @@
-# Helper functions
+# Shared helpers for the modeling notebooks.
+#
+# Sections:
+#   1. Loading the frozen random split
+#   2. Preprocessing definitions (mirror 01_data_pipeline.ipynb)
+#   3. Metrics: ranking, fixed threshold, tuned threshold, top-k%
+#   4. Validation tuning (used by logistic regression and the decision tree)
+#   5. Saving / loading fitted runs so later notebooks can compare models
+#   6. TODO: time split and bootstrap intervals
 
+from pathlib import Path
+import math
+import warnings
+
+import joblib
 import numpy as np
+import pandas as pd
+from sklearn.compose import ColumnTransformer
+from sklearn.exceptions import ConvergenceWarning
+from sklearn.linear_model import LogisticRegression
 from sklearn.metrics import (
     accuracy_score,
     average_precision_score,
     f1_score,
+    precision_recall_curve,
     precision_score,
     recall_score,
     roc_auc_score,
 )
+from sklearn.model_selection import train_test_split
+from sklearn.preprocessing import OneHotEncoder, StandardScaler
 
+RANDOM_STATE = 42
+
+
+# ---------------------------------------------------------------------------
+# 1. Loading the frozen random split
+# ---------------------------------------------------------------------------
 
 def load_random_split(path, include_duration=False):
     """Load the pipeline's already-preprocessed random split."""
@@ -21,10 +47,10 @@ def load_random_split(path, include_duration=False):
         }
 
 
-def validate_splits(splits):
+def validate_splits(splits, names=("train", "val", "test")):
     """Check that the prepared splits can be compared with the same model."""
     n_features = None
-    for name in ("train", "val", "test"):
+    for name in names:
         X, y = splits[name]
         if X.ndim != 2 or y.ndim != 1 or len(X) != len(y):
             raise ValueError(
@@ -40,10 +66,86 @@ def validate_splits(splits):
             )
 
 
-def evaluate(model, X, y, threshold=0.5):
-    """Return ranking and threshold-based metrics for the positive class."""
+# ---------------------------------------------------------------------------
+# 2. Preprocessing definitions (same choices as 01_data_pipeline.ipynb)
+# ---------------------------------------------------------------------------
+
+CATEGORICAL = [
+    "job", "marital", "education", "default", "housing", "loan",
+    "contact", "month", "day_of_week", "poutcome",
+]
+NUMERIC_BASE = [
+    "age", "campaign", "pdays", "previous",
+    "emp.var.rate", "cons.price.idx", "cons.conf.idx", "euribor3m", "nr.employed",
+    "pdays_never_contacted",
+]
+DURATION_COL = ["duration"]
+
+
+def load_clean_frame(csv_path):
+    """Raw CSV -> deduplicated frame in the original (chronological) row order.
+
+    Returns (X, y) where X holds every feature column including duration.
+    """
+    df = pd.read_csv(csv_path, sep=";").drop_duplicates().reset_index(drop=True)
+    df["pdays_never_contacted"] = (df["pdays"] == 999).astype(int)
+    y = (df["y"] == "yes").astype(int)
+    return df[CATEGORICAL + NUMERIC_BASE + DURATION_COL], y
+
+
+def feature_columns(include_duration):
+    return CATEGORICAL + NUMERIC_BASE + (DURATION_COL if include_duration else [])
+
+
+def make_preprocessor(include_duration):
+    numeric = NUMERIC_BASE + (DURATION_COL if include_duration else [])
+    return ColumnTransformer(
+        transformers=[
+            ("cat", OneHotEncoder(handle_unknown="ignore", sparse_output=False), CATEGORICAL),
+            ("num", StandardScaler(), numeric),
+        ],
+        remainder="drop",
+    )
+
+
+def random_split_feature_names(csv_path, arrays_path, include_duration=False):
+    """Column names for the saved random-split matrices.
+
+    The pickled preprocessors in data/processed/ were written with an older
+    scikit-learn and do not load under 1.9, so this refits the identical
+    preprocessor on the identical training rows and checks the result matches
+    the saved matrix before returning names.
+    """
+    X, y = load_clean_frame(csv_path)
+    X_trainval, _, y_trainval, _ = train_test_split(
+        X, y, test_size=0.15, stratify=y, random_state=RANDOM_STATE
+    )
+    X_train, _, _, _ = train_test_split(
+        X_trainval, y_trainval, test_size=0.15 / 0.85,
+        stratify=y_trainval, random_state=RANDOM_STATE,
+    )
+    prep = make_preprocessor(include_duration)
+    rebuilt = prep.fit_transform(X_train[feature_columns(include_duration)])
+    saved = load_random_split(arrays_path, include_duration)["train"][0]
+    if rebuilt.shape != saved.shape or not np.allclose(rebuilt, saved):
+        raise RuntimeError("Rebuilt training matrix does not match data/processed/arrays.npz")
+    return [name.split("__", 1)[1] for name in prep.get_feature_names_out()]
+
+
+# ---------------------------------------------------------------------------
+# 3. Metrics
+# ---------------------------------------------------------------------------
+
+def positive_scores(model, X):
+    """Predicted probability of the positive class (y = 1)."""
     positive_index = np.flatnonzero(model.classes_ == 1).item()
-    scores = model.predict_proba(X)[:, positive_index]
+    return model.predict_proba(X)[:, positive_index]
+
+
+def score_metrics(y, scores, threshold=0.5):
+    """Ranking metrics plus classification metrics at one threshold."""
+    y = np.asarray(y)
+    scores = np.asarray(scores)
     predictions = (scores >= threshold).astype(int)
     return {
         "n": len(y),
@@ -55,3 +157,210 @@ def evaluate(model, X, y, threshold=0.5):
         "recall": recall_score(y, predictions, zero_division=0),
         "f1": f1_score(y, predictions, zero_division=0),
     }
+
+
+def evaluate(model, X, y, threshold=0.5):
+    """Return ranking and threshold-based metrics for the positive class."""
+    return score_metrics(y, positive_scores(model, X), threshold)
+
+
+def threshold_metrics(y, scores, threshold):
+    """Confusion counts and precision/recall/F1 when flagging scores >= threshold."""
+    y = np.asarray(y).astype(int)
+    flagged = np.asarray(scores) >= threshold
+    tp = int(np.sum(flagged & (y == 1)))
+    fp = int(np.sum(flagged & (y == 0)))
+    fn = int(np.sum(~flagged & (y == 1)))
+    tn = int(np.sum(~flagged & (y == 0)))
+    precision = tp / (tp + fp) if tp + fp else 0.0
+    recall = tp / (tp + fn) if tp + fn else 0.0
+    f1 = 2 * precision * recall / (precision + recall) if precision + recall else 0.0
+    return {
+        "threshold": float(threshold),
+        "flagged_rate": float(flagged.mean()),
+        "precision": precision,
+        "recall": recall,
+        "f1": f1,
+        "tp": tp, "fp": fp, "fn": fn, "tn": tn,
+    }
+
+
+def choose_threshold(y, scores):
+    """Threshold that maximizes F1 on the given (validation) labels and scores.
+
+    Candidate thresholds are the distinct scores, so "flag scores >= t" matches
+    precision_recall_curve. Ties go to the higher threshold (fewer calls).
+    """
+    precision, recall, thresholds = precision_recall_curve(y, scores)
+    precision, recall = precision[:-1], recall[:-1]
+    with np.errstate(divide="ignore", invalid="ignore"):
+        f1 = np.where(precision + recall > 0, 2 * precision * recall / (precision + recall), 0.0)
+    best = np.flatnonzero(f1 == f1.max()).max()
+    return float(thresholds[best])
+
+
+def top_fraction_metrics(y, scores, fraction=0.10):
+    """Precision, recall, and lift among the top `fraction` of scored clients.
+
+    k = ceil(fraction * n). Clients are ranked by score; ties at the cutoff are
+    broken by row order (stable sort), so a constant scorer behaves like a
+    random ranking. Lift = precision@k / base rate.
+    """
+    y = np.asarray(y).astype(int)
+    scores = np.asarray(scores)
+    n = len(y)
+    k = max(1, math.ceil(fraction * n))
+    order = np.argsort(-scores, kind="stable")
+    hits = int(y[order[:k]].sum())
+    base_rate = y.mean()
+    precision = hits / k
+    return {
+        "fraction": fraction,
+        "k": k,
+        "hits": hits,
+        "precision_at_k": precision,
+        "recall_at_k": hits / y.sum(),
+        "lift_at_k": precision / base_rate,
+        "score_cutoff": float(scores[order[k - 1]]),
+    }
+
+
+def gains_curve(y, scores):
+    """Cumulative recall as a function of the fraction of clients contacted."""
+    y = np.asarray(y).astype(int)
+    order = np.argsort(-np.asarray(scores), kind="stable")
+    contacted = np.arange(1, len(y) + 1) / len(y)
+    recall = np.cumsum(y[order]) / y.sum()
+    return np.concatenate([[0.0], contacted]), np.concatenate([[0.0], recall])
+
+
+# ---------------------------------------------------------------------------
+# 4. Validation tuning
+# ---------------------------------------------------------------------------
+
+LOGREG_C_GRID = (0.001, 0.01, 0.1, 1.0, 10.0, 100.0, 1000.0)
+
+
+def make_logreg(C, random_state=RANDOM_STATE):
+    """L2-regularized logistic regression used throughout the project."""
+    return LogisticRegression(C=C, solver="lbfgs", max_iter=5000, random_state=random_state)
+
+
+def tune_on_validation(make_model, param_grid, train, val,
+                       selection_metric="average_precision", threshold=0.5):
+    """Fit one model per parameter setting on `train`, pick the best on `val`.
+
+    make_model : callable(**params) -> unfitted estimator with predict_proba
+    param_grid : list of dicts, ordered from simplest to most complex.
+                 Ties on the selection metric go to the earlier (simpler) setting.
+    train, val : (X, y) tuples. The test split is never touched here.
+
+    Returns (selected_model, selected_params, table), where `table` has one row
+    per setting with training and validation metrics. The selected model is
+    not refit on validation rows.
+    """
+    if selection_metric not in ("average_precision", "roc_auc"):
+        raise ValueError("selection_metric must be average_precision or roc_auc")
+    X_train, y_train = train
+    X_val, y_val = val
+
+    models, rows = [], []
+    for order, params in enumerate(param_grid):
+        model = make_model(**params)
+        with warnings.catch_warnings():
+            warnings.simplefilter("error", ConvergenceWarning)
+            model.fit(X_train, y_train)
+        train_scores = positive_scores(model, X_train)
+        val_metrics = score_metrics(y_val, positive_scores(model, X_val), threshold)
+        models.append(model)
+        rows.append({
+            "grid_order": order,
+            **params,
+            "train_average_precision": average_precision_score(y_train, train_scores),
+            "train_roc_auc": roc_auc_score(y_train, train_scores),
+            **{f"val_{k}": v for k, v in val_metrics.items() if k not in ("n", "positive_rate")},
+        })
+
+    table = pd.DataFrame(rows)
+    best = table.sort_values([f"val_{selection_metric}", "grid_order"],
+                             ascending=[False, True]).iloc[0]
+    best_order = int(best["grid_order"])
+    table["selected"] = table["grid_order"] == best_order
+    return models[best_order], dict(param_grid[best_order]), table.drop(columns="grid_order")
+
+
+# ---------------------------------------------------------------------------
+# 5. Saving / loading fitted runs
+# ---------------------------------------------------------------------------
+# One file per (model, split scheme, feature set), e.g.
+#   results/runs/logreg_random_no_duration.joblib
+# Each holds the fitted model, its selected params, and its validation scores,
+# so the ablation and threshold notebooks never refit or touch the test set.
+
+def run_name(model, split_scheme, include_duration):
+    return f"{model}_{split_scheme}_{'with' if include_duration else 'no'}_duration"
+
+
+def save_run(directory, *, model_key, model_label, split_scheme, include_duration,
+             model, params, val_scores, y_val):
+    directory = Path(directory)
+    directory.mkdir(parents=True, exist_ok=True)
+    name = run_name(model_key, split_scheme, include_duration)
+    joblib.dump({
+        "name": name,
+        "model_key": model_key,
+        "model_label": model_label,
+        "split_scheme": split_scheme,
+        "include_duration": bool(include_duration),
+        "features": "with duration" if include_duration else "without duration",
+        "params": dict(params),
+        "model": model,
+        "val_scores": np.asarray(val_scores, dtype=float),
+        "y_val": np.asarray(y_val, dtype=int),
+    }, directory / f"{name}.joblib")
+    return directory / f"{name}.joblib"
+
+
+def load_runs(directory, split_scheme=None):
+    """Load saved runs, optionally filtered to one split scheme. Sorted by name."""
+    runs = [joblib.load(p) for p in sorted(Path(directory).glob("*.joblib"))]
+    if split_scheme is not None:
+        runs = [r for r in runs if r["split_scheme"] == split_scheme]
+    return runs
+
+
+# ---------------------------------------------------------------------------
+# 6. TODO: time split and bootstrap intervals
+# ---------------------------------------------------------------------------
+
+def make_time_split(csv_path, include_duration=False, fractions=(0.70, 0.15, 0.15)):
+    """TODO: chronological train/val/test split for the Q3 ablation.
+
+    Intended contract (so 07_time_split.ipynb and the final evaluation agree):
+      - X, y = load_clean_frame(csv_path)  # keeps the original date order
+      - first 70% of rows -> train, next 15% -> val, last 15% -> test (no shuffling)
+      - prep = make_preprocessor(include_duration), fit on the train block ONLY,
+        then transform val and test
+      - return {"train": (X_train, y_train), "val": (...), "test": (...)} as
+        numpy arrays, the same shape as load_random_split()
+      - expected yes-rates per block are roughly 5.6% / 10.7% / 38.5%
+    """
+    raise NotImplementedError("TODO: implement the chronological split")
+
+
+def bootstrap_ci(y, scores, metric_fn, n_boot=1000, alpha=0.05,
+                 random_state=RANDOM_STATE, stratified=True):
+    """TODO: percentile bootstrap interval for a score-based metric.
+
+    Intended contract:
+      - resample row indices with replacement n_boot times (stratified by class
+        when `stratified`, so every resample has both classes for ROC-AUC)
+      - compute metric_fn(y[idx], scores[idx]) for each resample
+      - return {"estimate": metric_fn(y, scores), "low": q(alpha/2),
+                "high": q(1 - alpha/2), "n_boot": n_boot}
+    Works with average_precision_score, roc_auc_score, or e.g.
+      lambda y, s: top_fraction_metrics(y, s)["precision_at_k"]
+    For a paired model comparison, resample the same indices for both models
+    and take the interval of the difference.
+    """
+    raise NotImplementedError("TODO: implement bootstrap confidence intervals")

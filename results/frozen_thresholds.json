@@ -1,0 +1,20 @@
+{
+  "logreg_random_no_duration": {
+    "threshold": 0.22978512693840858,
+    "criterion": "max F1 on validation",
+    "model": "Logistic regression",
+    "features": "without duration",
+    "params": {
+      "C": 10.0
+    }
+  },
+  "logreg_random_with_duration": {
+    "threshold": 0.21806015192328562,
+    "criterion": "max F1 on validation",
+    "model": "Logistic regression",
+    "features": "with duration",
+    "params": {
+      "C": 100.0
+    }
+  }
+}

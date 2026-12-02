@@ -28,13 +28,27 @@ Our primary metric is PR-AUC (average precision), with ROC-AUC used for comparis
 
 The dataset is publicly available through the UCI Machine Learning Repository.
 
-Run the notebooks from the repository root or `src/` using dependencies listed in `requirements.txt`.
+Install the dependencies (`pip install -r requirements.txt`). Each notebook can be run from the repository root or from `src/`, in Jupyter or headless:
 
-1. `src/01_data_pipeline.ipynb` prepares the random train, validation, and test matrices in `data/processed/`. The tracked arrays are already available, so running this notebook is optional; it overwrites the processed files.
-2. `src/02_baseline.ipynb` evaluates the majority-class baseline.
-3. `src/03_logistic_regression.ipynb` tunes logistic regression on validation and displays a consolidated table alongside the majority baseline, plus validation errors.
+```bash
+jupyter nbconvert --to notebook --execute --inplace src/03_logistic_regression.ipynb
+```
 
-See `data/README.md` for the cleaning decisions and split. The test set was already inspected in earlier versions of the notebooks and must not be used to select model settings.
+| Notebook | What it does |
+|---|---|
+| `src/01_data_pipeline.ipynb` | Cleans the CSV and writes the frozen random split to `data/processed/`. The arrays are already tracked, so running it is optional; it overwrites them. |
+| `src/02_baseline.ipynb` | Majority-class baseline. |
+| `src/03_logistic_regression.ipynb` | Tunes C on validation, with and without `duration`; saves runs to `results/runs/`. |
+| `src/04_decision_tree.ipynb` | Tunes depth and leaf size, with and without `duration`; saves runs to `results/runs/`. |
+| `src/05_duration_ablation.ipynb` | Q2: PR-AUC inflation from `duration` for every saved model. |
+| `src/06_threshold_topk.ipynb` | Tunes the max-F1 threshold on validation, freezes it in `results/frozen_thresholds.json`, and reports top-10% precision, recall, and lift. |
+| `src/07_time_split.ipynb` | Q3: chronological 70/15/15 split vs the random split (ROC-AUC). |
+| `src/08_bootstrap_intervals.ipynb` | Bootstrap intervals (`model_utils.bootstrap_ci`). |
+| `src/09_final_test_evaluation.ipynb` | One-time test evaluation of every frozen run. |
+
+Run them in numeric order. `05` and `06` only read the saved runs, so re-run them after `04` saves the decision-tree runs, and re-run `06` before `09` so a threshold is frozen for every model. Shared code lives in `src/model_utils.py`.
+
+See `data/README.md` for the cleaning decisions and split, and `results/README.md` for the current validation results. The test set was already inspected in earlier versions of the notebooks and must not be used to select model settings. Notebooks `03` to `08` report training and validation only.
 
 ## Team Responsibilities
 
