@@ -16,5 +16,25 @@
     "params": {
       "C": 100.0
     }
+  },
+  "tree_random_no_duration": {
+    "threshold": 0.20155038759689922,
+    "criterion": "max F1 on validation",
+    "model": "Decision tree",
+    "features": "without duration",
+    "params": {
+      "max_depth": 20,
+      "min_samples_leaf": 100
+    }
+  },
+  "tree_random_with_duration": {
+    "threshold": 0.25,
+    "criterion": "max F1 on validation",
+    "model": "Decision tree",
+    "features": "with duration",
+    "params": {
+      "max_depth": 8,
+      "min_samples_leaf": 20
+    }
   }
 }

@@ -29,6 +29,7 @@ from sklearn.metrics import (
 )
 from sklearn.model_selection import train_test_split
 from sklearn.preprocessing import OneHotEncoder, StandardScaler
+from sklearn.tree import DecisionTreeClassifier
 
 RANDOM_STATE = 42
 
@@ -245,6 +246,27 @@ def make_logreg(C, random_state=RANDOM_STATE):
     """L2-regularized logistic regression used throughout the project."""
     return LogisticRegression(C=C, solver="lbfgs", max_iter=5000, random_state=random_state)
 
+depths = [1, 2, 3, 4, 5, 6, 8, 10, 12, 15, 20]
+leaf_sizes = [100, 50, 20, 10, 5]
+
+TREE_GRID = []
+
+for d in depths:
+    for m in leaf_sizes:
+        TREE_GRID.append({
+            "max_depth": d,
+            "min_samples_leaf": m
+        })
+
+
+def make_tree(max_depth, min_samples_leaf):
+    return DecisionTreeClassifier(
+        criterion="entropy",
+        max_depth=max_depth,
+        min_samples_leaf=min_samples_leaf,
+        random_state=RANDOM_STATE
+    )
+
 
 def tune_on_validation(make_model, param_grid, train, val,
                        selection_metric="average_precision", threshold=0.5):
@@ -330,37 +352,80 @@ def load_runs(directory, split_scheme=None):
 
 
 # ---------------------------------------------------------------------------
-# 6. TODO: time split and bootstrap intervals
+# 6. Time split and bootstrap intervals
 # ---------------------------------------------------------------------------
 
-def make_time_split(csv_path, include_duration=False, fractions=(0.70, 0.15, 0.15)):
-    """TODO: chronological train/val/test split for the Q3 ablation.
+def make_time_split(csv_path, include_duration=False,
+                    fractions=(0.70, 0.15, 0.15)):
 
-    Intended contract (so 07_time_split.ipynb and the final evaluation agree):
-      - X, y = load_clean_frame(csv_path)  # keeps the original date order
-      - first 70% of rows -> train, next 15% -> val, last 15% -> test (no shuffling)
-      - prep = make_preprocessor(include_duration), fit on the train block ONLY,
-        then transform val and test
-      - return {"train": (X_train, y_train), "val": (...), "test": (...)} as
-        numpy arrays, the same shape as load_random_split()
-      - expected yes-rates per block are roughly 5.6% / 10.7% / 38.5%
-    """
-    raise NotImplementedError("TODO: implement the chronological split")
+    X, y = load_clean_frame(csv_path)
+
+    n = len(y)
+    train_end = int(n * fractions[0])
+    val_end = int(n * (fractions[0] + fractions[1]))
+
+    columns = feature_columns(include_duration)
+
+    X_train = X[columns].iloc[:train_end]
+    X_val = X[columns].iloc[train_end:val_end]
+    X_test = X[columns].iloc[val_end:]
+
+    y_train = y.iloc[:train_end].to_numpy()
+    y_val = y.iloc[train_end:val_end].to_numpy()
+    y_test = y.iloc[val_end:].to_numpy()
+
+    prep = make_preprocessor(include_duration)
+
+    X_train = prep.fit_transform(X_train)
+    X_val = prep.transform(X_val)
+    X_test = prep.transform(X_test)
+
+    return {
+        "train": (X_train, y_train),
+        "val": (X_val, y_val),
+        "test": (X_test, y_test)
+    }
 
 
-def bootstrap_ci(y, scores, metric_fn, n_boot=1000, alpha=0.05,
-                 random_state=RANDOM_STATE, stratified=True):
-    """TODO: percentile bootstrap interval for a score-based metric.
+def bootstrap_ci(y, scores, metric_fn, n_boot=1000,
+                 alpha=0.05, random_state=RANDOM_STATE,
+                 stratified=True):
 
-    Intended contract:
-      - resample row indices with replacement n_boot times (stratified by class
-        when `stratified`, so every resample has both classes for ROC-AUC)
-      - compute metric_fn(y[idx], scores[idx]) for each resample
-      - return {"estimate": metric_fn(y, scores), "low": q(alpha/2),
-                "high": q(1 - alpha/2), "n_boot": n_boot}
-    Works with average_precision_score, roc_auc_score, or e.g.
-      lambda y, s: top_fraction_metrics(y, s)["precision_at_k"]
-    For a paired model comparison, resample the same indices for both models
-    and take the interval of the difference.
-    """
-    raise NotImplementedError("TODO: implement bootstrap confidence intervals")
+    y = np.asarray(y)
+    scores = np.asarray(scores)
+
+    rng = np.random.RandomState(random_state)
+
+    boot_scores = []
+
+    positive = np.where(y == 1)[0]
+    negative = np.where(y == 0)[0]
+
+    for i in range(n_boot):
+
+        if stratified:
+            pos_idx = rng.choice(
+                positive, len(positive), replace=True
+            )
+
+            neg_idx = rng.choice(
+                negative, len(negative), replace=True
+            )
+
+            idx = np.concatenate((pos_idx, neg_idx))
+            rng.shuffle(idx)
+
+        else:
+            idx = rng.choice(
+                len(y), len(y), replace=True
+            )
+
+        value = metric_fn(y[idx], scores[idx])
+        boot_scores.append(value)
+
+    return {
+        "estimate": metric_fn(y, scores),
+        "low": np.percentile(boot_scores, 100 * alpha / 2),
+        "high": np.percentile(boot_scores, 100 * (1 - alpha / 2)),
+        "n_boot": n_boot
+    }
