@@ -218,3 +218,6 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# Intermediate split frames written by src/01_data_pipeline.ipynb
+data/processed/*_raw.csv

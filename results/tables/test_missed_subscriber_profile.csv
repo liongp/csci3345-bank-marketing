@@ -1,0 +1,4 @@
+,n,previously contacted (pdays != 999),previous outcome = success,median nr.employed,median euribor3m,contact = cellular
+caught by both,372.0,0.3790322580645161,0.34408602150537637,5017.5,0.86,0.9354838709677419
+missed by both,261.0,0.0,0.0,5195.8,4.86,0.7049808429118773
+non-subscribers,5481.0,0.017150155081189555,0.014960773581463237,5195.8,4.857,0.6081007115489874

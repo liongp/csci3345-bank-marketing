@@ -6,7 +6,7 @@
 #   3. Metrics: ranking, fixed threshold, tuned threshold, top-k%
 #   4. Validation tuning (used by logistic regression and the decision tree)
 #   5. Saving / loading fitted runs so later notebooks can compare models
-#   6. TODO: time split and bootstrap intervals
+#   6. Time split and bootstrap intervals
 
 from pathlib import Path
 import math
@@ -357,6 +357,16 @@ def load_runs(directory, split_scheme=None):
 
 def make_time_split(csv_path, include_duration=False,
                     fractions=(0.70, 0.15, 0.15)):
+    """Chronological train/validation/test split (Q3).
+
+    The CSV rows are in date order (May 2008 to November 2010), so the first
+    70% of the deduplicated rows train, the next 15% validate, and the last
+    15% test. Nothing is shuffled. A fresh preprocessor (same columns and
+    encoders as the random split) is fitted on the time-train block only.
+
+    Returns {"train": (X, y), "val": (X, y), "test": (X, y)} with numpy arrays,
+    the same shape of dict as `load_random_split`.
+    """
 
     X, y = load_clean_frame(csv_path)
 
@@ -390,6 +400,21 @@ def make_time_split(csv_path, include_duration=False,
 def bootstrap_ci(y, scores, metric_fn, n_boot=1000,
                  alpha=0.05, random_state=RANDOM_STATE,
                  stratified=True):
+    """Percentile bootstrap interval for metric_fn(y, scores).
+
+    y          : 0/1 labels, shape (n,)
+    scores     : shape (n,) for one model, or (n, m) for m models scored on the
+                 same rows. Rows are resampled together, so with a 2D `scores`
+                 and a metric_fn that returns a difference between columns the
+                 interval is *paired*.
+    metric_fn  : callable(y, scores) -> float
+    stratified : resample positives and negatives separately, so every draw
+                 keeps the original class counts (and base rate). This keeps
+                 PR-AUC comparable across draws and guarantees both classes.
+
+    Returns {"estimate", "low", "high", "n_boot"}; `estimate` is the metric on
+    the original rows and (low, high) is the central 1 - alpha interval.
+    """
 
     y = np.asarray(y)
     scores = np.asarray(scores)
@@ -428,4 +453,40 @@ def bootstrap_ci(y, scores, metric_fn, n_boot=1000,
         "low": np.percentile(boot_scores, 100 * alpha / 2),
         "high": np.percentile(boot_scores, 100 * (1 - alpha / 2)),
         "n_boot": n_boot
+    }
+
+
+def bootstrap_ci_independent(first, second, metric_fn, n_boot=1000,
+                             alpha=0.05, random_state=RANDOM_STATE,
+                             stratified=True):
+    """Bootstrap interval for metric(first) - metric(second) on different rows.
+
+    first, second : (y, scores) pairs evaluated on *different* row sets (e.g.
+                    the random-split test set and the chronological test
+                    block), so they cannot be paired. Each draw resamples the
+                    two sets independently, with the same stratification rule
+                    as `bootstrap_ci`.
+
+    Returns {"estimate", "low", "high", "n_boot"} for the difference.
+    """
+    rng = np.random.RandomState(random_state)
+
+    def draw(y):
+        if stratified:
+            pos = np.flatnonzero(y == 1)
+            neg = np.flatnonzero(y == 0)
+            return np.concatenate((rng.choice(pos, len(pos), replace=True),
+                                   rng.choice(neg, len(neg), replace=True)))
+        return rng.choice(len(y), len(y), replace=True)
+
+    (y1, s1), (y2, s2) = [(np.asarray(y), np.asarray(s)) for y, s in (first, second)]
+    diffs = []
+    for _ in range(n_boot):
+        i, j = draw(y1), draw(y2)
+        diffs.append(metric_fn(y1[i], s1[i]) - metric_fn(y2[j], s2[j]))
+    return {
+        "estimate": metric_fn(y1, s1) - metric_fn(y2, s2),
+        "low": np.percentile(diffs, 100 * alpha / 2),
+        "high": np.percentile(diffs, 100 * (1 - alpha / 2)),
+        "n_boot": n_boot,
     }

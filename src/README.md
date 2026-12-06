@@ -4,8 +4,6 @@ Notebooks run in numeric order; see the table in the top-level `README.md`.
 
 - Loading: `load_random_split`, `validate_splits`, `load_clean_frame`, `make_preprocessor`, `random_split_feature_names`
 - Metrics: `score_metrics` / `evaluate` (ranking metrics plus a fixed threshold), `threshold_metrics`, `choose_threshold` (max F1), `top_fraction_metrics` (top-k% precision, recall, lift), `gains_curve`
-- Tuning: `tune_on_validation` (any model and grid; ties go to the simpler setting), `make_logreg`, `LOGREG_C_GRID`
-- Runs: `save_run` / `load_runs`. Each selected model and its validation scores go to `results/runs/<model>_<split>_<with|no>_duration.joblib`, which is how `05`, `06`, and `09` see every model without refitting.
-- TODO: `make_time_split`, `bootstrap_ci`. The docstrings describe the intended contracts.
-
-The pickled preprocessors in `data/processed/` were saved with scikit-learn 1.6 and do not load under 1.9.1 (the pinned version). `random_split_feature_names` refits the identical preprocessor on the identical training rows and checks it against `arrays.npz`, so nothing depends on those pickles.
+- Tuning: `tune_on_validation` (any model and grid; ties go to the simpler setting), `make_logreg` / `LOGREG_C_GRID`, `make_tree` / `TREE_GRID`
+- Runs: `save_run` / `load_runs`. Each selected model and its validation scores go to `results/runs/<model>_<split>_<with|no>_duration.joblib`, which is how `05`, `06`, `08`, and `09` see every model without refitting.
+- Time split and intervals: `make_time_split` (chronological 70/15/15, preprocessor fitted on the earliest block), `bootstrap_ci` (stratified percentile bootstrap; pass a 2D score matrix for paired differences), `bootstrap_ci_independent` (difference between two metrics computed on different row sets, used for random-vs-time).

@@ -1,0 +1,17 @@
+run,model,features,metric,estimate,low,high,n_boot
+logreg_random_no_duration,Logistic regression,without duration,pr_auc,0.4576676492636462,0.4233131276293672,0.49644192891589184,1000
+logreg_random_no_duration,Logistic regression,without duration,roc_auc,0.8017426187015961,0.7821352780608875,0.82233916224701,1000
+logreg_random_no_duration,Logistic regression,without duration,top10_precision,0.5145631067961165,0.48058252427184467,0.5485436893203883,1000
+logreg_random_no_duration,Logistic regression,without duration,top10_recall,0.45689655172413796,0.4267241379310345,0.4870689655172414,1000
+logreg_random_with_duration,Logistic regression,with duration,pr_auc,0.5922233397887763,0.5575126295274969,0.6319899128311597,1000
+logreg_random_with_duration,Logistic regression,with duration,roc_auc,0.938234905535738,0.930289511101045,0.9450132327559994,1000
+logreg_random_with_duration,Logistic regression,with duration,top10_precision,0.6132686084142395,0.5792880258899676,0.6440129449838188,1000
+logreg_random_with_duration,Logistic regression,with duration,top10_recall,0.5445402298850575,0.514367816091954,0.5718390804597702,1000
+tree_random_no_duration,Decision tree,without duration,pr_auc,0.463441824573271,0.4276871061822607,0.5000637654613358,1000
+tree_random_no_duration,Decision tree,without duration,roc_auc,0.7983886865178977,0.7780558871608714,0.8183836580444043,1000
+tree_random_no_duration,Decision tree,without duration,top10_precision,0.5161812297734628,0.4853964401294498,0.5518203883495145,1000
+tree_random_no_duration,Decision tree,without duration,top10_recall,0.4583333333333333,0.4309985632183908,0.48997844827586207,1000
+tree_random_with_duration,Decision tree,with duration,pr_auc,0.6003857350281829,0.5654455320339239,0.6388743890235317,1000
+tree_random_with_duration,Decision tree,with duration,roc_auc,0.9338371374885446,0.9240925253540444,0.9421491884451407,1000
+tree_random_with_duration,Decision tree,with duration,top10_precision,0.63915857605178,0.6019417475728155,0.6682847896440129,1000
+tree_random_with_duration,Decision tree,with duration,top10_recall,0.5675287356321839,0.5344827586206896,0.5933908045977011,1000
