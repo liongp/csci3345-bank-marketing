@@ -85,26 +85,24 @@ Each selected model also gets an operating threshold. On the random-split valida
 
 Eight models are trained. The factors are model family (logistic regression or tree), feature set (without duration or with it), and split (random or chronological). Hyperparameters are chosen only on that run's validation block. Figure~\ref{fig:protocol} is the whole procedure. The test block of each split is scored once, in one notebook, after every choice above is frozen. Notebooks that tune models read training and validation rows only.
 
-\begin{figure}[t]
-\centering
+\begin{center}
 \begin{minipage}{0.96\linewidth}
-\small
-\setlength{\parskip}{0.35em}
-\textbf{for} each split in \{random, chronological\}:\\
-\quad fit one-hot encoding and scaling on the training rows\\
-\quad \textbf{for} each family in \{logistic regression, tree\}:\\
-\quad\quad \textbf{for} each feature set in \{no duration, with duration\}:\\
-\quad\quad\quad fit the grid on the training rows\\
-\quad\quad\quad keep the setting with the best validation score\\
-\quad\quad\quad on the random split, freeze the max-F1 threshold\\
-Score every frozen model once on its own test rows.\\
+\small\raggedright
+for each split in \{random, chronological\}:\\[0.25em]
+\hspace*{1.1em}fit one-hot encoding and scaling on the training rows\\[0.25em]
+\hspace*{1.1em}for each family in \{logistic regression, tree\}:\\[0.25em]
+\hspace*{2.2em}for each feature set, with and without duration:\\[0.25em]
+\hspace*{3.3em}fit the grid on the training rows\\[0.2em]
+\hspace*{3.3em}keep the setting with the best validation score\\[0.2em]
+\hspace*{3.3em}on the random split, freeze the max-F1 threshold\\[0.35em]
+Score every frozen model once on its own test rows.\\[0.2em]
 Report percentile bootstrap intervals from the test scores.
 \end{minipage}
-\caption{Evaluation protocol. The chronological runs select on ROC-AUC. The random runs select on precision-recall AUC. Nothing in the grid or the threshold is chosen from test rows.}
+\captionof{figure}{Evaluation protocol. The chronological runs select on ROC-AUC. The random runs select on precision-recall AUC. Nothing in the grid or the threshold is chosen from test rows.}
 \label{fig:protocol}
-\end{figure}
+\end{center}
 
-Uncertainty is a stratified percentile bootstrap with 1{,}000 resamples and a 95\% central interval. Positives and negatives are drawn separately so each resample keeps the original base rate. When two models are scored on the same rows, the resample is shared and the interval is on the paired difference. The random-split test and the chronological test are different people in a different period, so the Q3 difference uses an independent bootstrap of each test set. An interval that covers zero is reported as no detectable difference at this sample size.
+Uncertainty is a stratified percentile bootstrap with 1{,}000 resamples and a 95\% central interval. Positives and negatives are drawn separately so each resample keeps the original base rate. When two models are scored on the same rows, the resample is shared and the interval is on the paired difference. The random-split test draws calls from the whole timeline, so those rows are not the chronological test. The Q3 difference uses an independent bootstrap of each test set. An interval that covers zero is reported as no detectable difference at this sample size.
 
 \section{Experiments}
 \label{sec:experiments}
@@ -114,7 +112,7 @@ Uncertainty is a stratified percentile bootstrap with 1{,}000 resamples and a 95
 
 Table~\ref{tab:hparams} lists the settings the validation rule kept. On the random split, logistic regression prefers a light penalty ($C{=}10$ without duration, $C{=}100$ with it). The tree without duration is deep, depth 20 with at least 100 rows per leaf. With duration it stops at depth 8 and a leaf of 20, which is what a single strong feature tends to produce: the first cuts already separate the classes, and further depth does not help validation precision-recall AUC. Validation precision-recall AUC is 0.445 and 0.448 without duration, against 0.601 and 0.637 with it.
 
-The chronological validation rule picks smaller models. Logistic regression moves to $C{=}0.1$ without duration and $C{=}1$ with it. The tree without duration is depth 6 with leaves of 5. With duration it is a stump-like tree of depth 2 and leaves of 100. Validation ROC-AUC without duration is 0.671 for logistic regression and 0.615 for the tree, far below the random-split validation ROC-AUC near 0.79. The shift is already visible before any test row is scored.
+The chronological validation rule picks smaller models. Logistic regression moves to $C{=}0.1$ without duration and $C{=}1$ with it. The tree without duration is depth 6 with leaves of 5. With duration it is a shallow tree of depth 2 and leaves of 100. Validation ROC-AUC without duration is 0.671 for logistic regression and 0.615 for the tree, far below the random-split validation ROC-AUC near 0.79. The shift is already visible before any test row is scored.
 
 \begin{table}[t]
 \centering
@@ -294,7 +292,7 @@ The next experiments follow those limits. A rolling chronological validation, re
 }
 
 \section*{Contribution}
-The code, experiments, and writing divide as follows. Hiram Chen built the cleaning pipeline, the frozen random split, the training-only preprocessor, and the majority baseline (\texttt{src/01\_data\_pipeline.ipynb}, \texttt{src/02\_baseline.ipynb}, \texttt{data/}). Braden Johnsen trained and tuned logistic regression, ran the duration comparison, and set the validation thresholds and top-10\% metrics (\texttt{src/03\_logistic\_regression.ipynb}, \texttt{src/05\_duration\_ablation.ipynb}, \texttt{src/06\_threshold\_topk.ipynb}). Patrick Liong set up the repository, tuned the decision tree, built the chronological split, and computed the bootstrap intervals (\texttt{src/04\_decision\_tree.ipynb}, \texttt{src/07\_time\_split.ipynb}, \texttt{src/08\_bootstrap\_intervals.ipynb}). All three members share \texttt{src/model\_utils.py}, the one-time test evaluation in \texttt{src/09\_final\_test\_evaluation.ipynb}, the presentation, and this report.
+The code and experiments divide as follows. Hiram Chen built the cleaning pipeline, the frozen random split, the training-only preprocessor, and the majority baseline (\texttt{src/01\_data\_pipeline.ipynb}, \texttt{src/02\_baseline.ipynb}, \texttt{data/}). Braden Johnsen trained and tuned logistic regression, ran the duration comparison, and set the validation thresholds and top-10\% metrics (\texttt{src/03\_logistic\_regression.ipynb}, \texttt{src/05\_duration\_ablation.ipynb}, \texttt{src/06\_threshold\_topk.ipynb}). Patrick Liong set up the repository, tuned the decision tree, built the chronological split, and computed the bootstrap intervals (\texttt{src/04\_decision\_tree.ipynb}, \texttt{src/07\_time\_split.ipynb}, \texttt{src/08\_bootstrap\_intervals.ipynb}). All three members share \texttt{src/model\_utils.py}, the one-time test evaluation in \texttt{src/09\_final\_test\_evaluation.ipynb}, the presentation, and this report.
 
 Repository: \url{https://github.com/liongp/csci3345-bank-marketing}.
 
