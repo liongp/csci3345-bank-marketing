@@ -1,0 +1,301 @@
+% CSCI 3345 final report draft.
+% Built on the CVPR author kit (final, non-anonymous option).
+
+\documentclass[10pt,twocolumn,letterpaper]{article}
+
+\usepackage[pagenumbers]{cvpr}
+
+\definecolor{cvprblue}{rgb}{0.21,0.49,0.74}
+\usepackage[pagebackref,breaklinks,colorlinks,allcolors=cvprblue]{hyperref}
+
+\title{Predicting Term-Deposit Subscriptions Before the Call:\\
+How Much Does Call Duration Leak?}
+
+\author{Hiram Chen \qquad Braden Johnsen \qquad Patrick Liong\\
+Boston College\\
+CSCI 3345, Fall 2026}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+A bank can choose whom to call only with information it already has. On the UCI Bank Marketing records we ask whether a decision tree ranks likely term-deposit subscribers better than L2-regularized logistic regression once call duration is removed, how much that duration inflates precision-recall AUC, and how much a random split overstates performance on later calls. After dropping 12 duplicate rows, 41{,}176 calls remain and 11.3\% subscribe. A majority-class baseline has precision-recall AUC 0.113. On a stratified holdout the tree and logistic regression reach 0.463 and 0.458 without duration. The difference is $+0.006$, and the 95\% bootstrap interval includes zero. Adding duration raises both scores by about 0.135. About 28\% of the with-duration lift over the baseline is that post-call feature. Training on the earliest 70\% of calls and testing on the last 15\% drops ROC-AUC by 0.21 to 0.36. Calling the top 10\% of clients ranked by a pre-call model reaches about 46\% of subscribers, and about 51\% of those calls succeed, a 4.6$\times$ lift over calling at random. The usable model is the one that never sees duration, and a shuffled holdout is an optimistic picture of the next campaign.
+\end{abstract}
+
+\section{Introduction}
+\label{sec:intro}
+
+Direct marketing is a ranking problem with a tight budget. A Portuguese bank placed phone calls offering a term deposit, and only about one client in nine subscribed \cite{moro2014uci,moro2014dss}. Calling everyone is wasteful. Calling a random tenth of the list recovers about a tenth of the subscribers. A useful model would put likely subscribers near the top of the list using only what the bank knows before the agent dials.
+
+The public Bank Marketing table makes that comparison easy to get wrong. One column, \texttt{duration}, is the length of the call in seconds. It is strongly tied to the outcome, and it is known only after the call has already happened. A model that is allowed to see it answers a different question from the one the bank can act on \cite{kaufman2012leakage}. A second trap is the split. The rows run from May 2008 through November 2010, across a period when interest rates and employment changed sharply. A random split mixes early and late calls into both training and test, so a high score can mean ``this model recognizes the era,'' not ``this model will work on next quarter's list.''
+
+We fix both issues in one comparison and ask three questions.
+\begin{itemize}
+\item \textbf{Q1.} With \texttt{duration} removed, does an entropy decision tree reach a higher test precision-recall AUC than L2-regularized logistic regression?
+\item \textbf{Q2.} How much does putting \texttt{duration} back inflate precision-recall AUC, and does the tree gain more from it than logistic regression?
+\item \textbf{Q3.} How much does ROC-AUC drop when the models are trained on earlier calls and tested on later ones, instead of on a shuffled holdout?
+\end{itemize}
+The primary metric is precision-recall AUC, because the class is rare and the bank cares about the clients at the top of the ranking \cite{davis2006pr,saito2015pr}. ROC-AUC is the metric for Q3, because the subscription rate itself changes across time and precision-recall AUC moves with that rate \cite{fawcett2006roc}.
+
+The short answers, from a single pass over the test rows, are these. The tree and logistic regression tie once duration is removed. Duration adds about 0.14 precision-recall AUC to both models, and the extra gain for the tree is indistinguishable from zero. Every chronological test loses 0.21 to 0.36 ROC-AUC relative to the shuffled test. A pre-call ranking still concentrates subscribers: the top tenth of the list contains about 46\% of them.
+
+\section{Related work}
+\label{sec:related}
+
+Moro, Cortez, and Rita studied this same campaign and showed that a model can separate subscribers from the rest of the contact list \cite{moro2014dss}. Their feature set includes the length of the call. The UCI release of the table warns that duration should be used for a benchmark and left out of a model that is meant to run before the call is placed \cite{moro2014uci}. We take that warning as the thing to measure. Q2 is the controlled comparison: the same model family, the same split, the same tuning rule, with the column present and with it absent.
+
+Kaufman, Rosset, Perlich, and Stitelman define leakage as the use of information that would not be available at the time a prediction is required, and they show that it can make a model look accurate while being useless in deployment \cite{kaufman2012leakage}. Duration is a clean case. It is recorded on the same row as the label, it is not a property of the client before the conversation, and a call of length zero is an immediate non-subscription. We also check a weaker form of leakage in Q3. Month and the five economic indicators are legitimate pre-call fields, but they move with the calendar. A random split lets the model train on both sides of that movement.
+
+Precision-recall analysis is the right summary when positives are scarce. Davis and Goadrich show that a curve that dominates in ROC space need not dominate in precision-recall space, and that the area under the precision-recall curve tracks performance on the rare class more directly than ROC-AUC \cite{davis2006pr}. Saito and Rehmsmeier make the same point on imbalanced biomedical tasks and note that ROC curves can look strong when a model is mostly ranking the abundant negative class \cite{saito2015pr}. We therefore treat precision-recall AUC (average precision) as the headline number for Q1 and Q2. ROC-AUC stays in the paper because it does not change just because the positive rate changes, which is what happens between the early and late blocks of this table \cite{fawcett2006roc}.
+
+The two model families are the linear baseline and the axis-aligned alternative, not an attempt to set a leaderboard score. Logistic regression with an L2 penalty is a stable linear ranker on one-hot client attributes. A decision tree can cut the space into regions, which would matter if subscription depended on interactions the linear model cannot represent. Q1 is that comparison, made on features the bank can actually know.
+
+\section{Method}
+\label{sec:method}
+
+\subsection{Data and preprocessing}
+\label{sec:data}
+
+The source file is \texttt{bank-additional-full.csv} \cite{moro2014uci}: 41{,}188 rows, 20 inputs, and a binary label \texttt{y}. We drop 12 exact duplicate rows and keep 41{,}176. The label is coded 1 for \texttt{yes}. The positive rate is 11.3\%.
+
+Categorical inputs are job, marital status, education, credit default, housing loan, personal loan, contact channel, month, day of the week, and the outcome of a previous campaign. The value \texttt{unknown} is kept as its own level. Numeric inputs are age, number of contacts during this campaign, days since the client was last contacted, number of previous contacts, and the five economic series (employment variation rate, consumer price index, consumer confidence, Euribor three-month rate, and number of employees). The value \texttt{pdays} $= 999$ means the client was never contacted before, so we add a binary flag \texttt{pdays\_never\_contacted} and leave the original column in place. \texttt{duration} is held out of the default matrices and restored only for the leakage runs.
+
+Categorical columns are one-hot encoded. Numeric columns are standardized. Both steps are fit on the training block of the split in use and then applied to validation and test. The chronological runs fit a fresh preprocessor on the early block, so the random-split scaler never touches the later rows.
+
+\subsection{Splits}
+\label{sec:splits}
+
+The random split is stratified 70/15/15 with seed 42: 28{,}822 training rows, 6{,}177 validation, and 6{,}177 test. Each part has a positive rate of about 11.3\%.
+
+The chronological split follows the file order, which is the campaign order from May 2008 to November 2010. The file stores a month, not a full date, so the year is read off from where the month sequence wraps. The first 70\% (May 2008--April 2009) is training, with a 5.6\% subscription rate. The next 15\% (April--May 2009) is validation, at 10.6\%. The last 15\% (May 2009--November 2010) is test, at 38.5\%. That last rate is a different regime, not a small drift. We treat the chronological test as a stress test and say so when we interpret it.
+
+\subsection{Models and tuning}
+\label{sec:models}
+
+The baseline scores every client with the training positive rate and never uses features. Its precision-recall AUC equals the positive rate, its ROC-AUC is 0.5, and its accuracy is 0.887 because it always predicts ``no.'' Accuracy is reported only to show why it is the wrong headline.
+
+Logistic regression uses an L2 penalty and the \texttt{lbfgs} solver, with a maximum of 5{,}000 iterations. The inverse penalty $C$ is chosen from $\{10^{-3}, 10^{-2}, 10^{-1}, 1, 10, 10^{2}, 10^{3}\}$.
+
+The tree uses information gain. Depth is chosen from $\{1, 2, 3, 4, 5, 6, 8, 10, 12, 15, 20\}$ and the minimum leaf size from $\{100, 50, 20, 10, 5\}$, a grid of 55 trees. On the random split the selection metric is validation precision-recall AUC. On the chronological split it is validation ROC-AUC, for the same reason Q3 uses ROC-AUC: the positive rate is not stable across blocks.
+
+Each selected model also gets an operating threshold. On the random-split validation scores we sweep thresholds and keep the one with the highest F1. That threshold is frozen before the test pass. Separately, we evaluate a budget rule that does not need a threshold: call the 10\% of clients with the highest scores. For a list of 6{,}177 clients that is 618 calls.
+
+\subsection{The comparison}
+\label{sec:design}
+
+Eight models are trained. The factors are model family (logistic regression or tree), feature set (without duration or with it), and split (random or chronological). Hyperparameters are chosen only on that run's validation block. Figure~\ref{fig:protocol} is the whole procedure. The test block of each split is scored once, in one notebook, after every choice above is frozen. Notebooks that tune models read training and validation rows only.
+
+\begin{figure}[t]
+\centering
+\begin{minipage}{0.96\linewidth}
+\small
+\setlength{\parskip}{0.35em}
+\textbf{for} each split in \{random, chronological\}:\\
+\quad fit one-hot encoding and scaling on the training rows\\
+\quad \textbf{for} each family in \{logistic regression, tree\}:\\
+\quad\quad \textbf{for} each feature set in \{no duration, with duration\}:\\
+\quad\quad\quad fit the grid on the training rows\\
+\quad\quad\quad keep the setting with the best validation score\\
+\quad\quad\quad on the random split, freeze the max-F1 threshold\\
+Score every frozen model once on its own test rows.\\
+Report percentile bootstrap intervals from the test scores.
+\end{minipage}
+\caption{Evaluation protocol. The chronological runs select on ROC-AUC. The random runs select on precision-recall AUC. Nothing in the grid or the threshold is chosen from test rows.}
+\label{fig:protocol}
+\end{figure}
+
+Uncertainty is a stratified percentile bootstrap with 1{,}000 resamples and a 95\% central interval. Positives and negatives are drawn separately so each resample keeps the original base rate. When two models are scored on the same rows, the resample is shared and the interval is on the paired difference. The random-split test and the chronological test are different people in a different period, so the Q3 difference uses an independent bootstrap of each test set. An interval that covers zero is reported as no detectable difference at this sample size.
+
+\section{Experiments}
+\label{sec:experiments}
+
+\subsection{Selected models}
+\label{sec:selected}
+
+Table~\ref{tab:hparams} lists the settings the validation rule kept. On the random split, logistic regression prefers a light penalty ($C{=}10$ without duration, $C{=}100$ with it). The tree without duration is deep, depth 20 with at least 100 rows per leaf. With duration it stops at depth 8 and a leaf of 20, which is what a single strong feature tends to produce: the first cuts already separate the classes, and further depth does not help validation precision-recall AUC. Validation precision-recall AUC is 0.445 and 0.448 without duration, against 0.601 and 0.637 with it.
+
+The chronological validation rule picks smaller models. Logistic regression moves to $C{=}0.1$ without duration and $C{=}1$ with it. The tree without duration is depth 6 with leaves of 5. With duration it is a stump-like tree of depth 2 and leaves of 100. Validation ROC-AUC without duration is 0.671 for logistic regression and 0.615 for the tree, far below the random-split validation ROC-AUC near 0.79. The shift is already visible before any test row is scored.
+
+\begin{table}[t]
+\centering
+\caption{Hyperparameters selected on validation. Random-split runs maximize precision-recall AUC. Chronological runs maximize ROC-AUC.}
+\label{tab:hparams}
+\small
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{@{}llcc@{}}
+\toprule
+Split & Model & No duration & With duration \\
+\midrule
+Random & Log.\ reg. & $C{=}10$ & $C{=}100$ \\
+Random & Tree & depth 20, leaf 100 & depth 8, leaf 20 \\
+Time & Log.\ reg. & $C{=}0.1$ & $C{=}1$ \\
+Time & Tree & depth 6, leaf 5 & depth 2, leaf 100 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+A one-feature check sits next to these grids. Ranking validation clients by \texttt{duration} alone reaches precision-recall AUC 0.410 and ROC-AUC 0.823. The full pre-call models, which use every other column, reach 0.445 and 0.448 on the same rows. One number that the bank does not have at dial time nearly matches the entire pre-call feature set.
+
+The grid also shows which choices the validation rule is actually making. Without duration, logistic regression moves from precision-recall AUC 0.430 at $C{=}0.001$ to 0.445 at the selected $C{=}10$, and $C{=}1000$ is still 0.445. Past a light penalty the linear model is flat. The tree is not. Depth 20 with a minimum leaf of 5 reaches training precision-recall AUC 0.728 and validation 0.329, worse than the selected leaf of 100 (training 0.483, validation 0.448). With duration, that same deep tree scores 0.906 on the training rows and 0.483 on validation, against 0.637 for the selected depth-8 tree. The leaf size is what stops the tree from memorizing training calls. We did not reweight classes. The rare class is handled by the metric and by the threshold, not by a class weight inside the fit.
+
+\subsection{What the score uses}
+\label{sec:features}
+
+Figure~\ref{fig:importance} is the impurity reduction of the two selected random-split trees. Without duration, \texttt{nr.employed} is the longest bar, ahead of consumer confidence, Euribor, and \texttt{pdays}. Age, the number of contacts in the current campaign, and the client categories (job, education, marital status) take little of the split. With duration restored, duration becomes the longest bar and \texttt{nr.employed} stays second. That picture matches Q2. The column the bank cannot see at dial time takes over the tree, and the column that remains is a macro series that moves with the calendar. The chronological drop in Section~\ref{sec:q3} is less surprising once the tree's first cuts are the employment level and the interest rate.
+
+The logistic coefficients point at the same era, with a collinearity caveat. On the standardized numeric columns and the one-hot months, the largest coefficient without duration is the employment-variation rate ($-2.08$), then a March indicator ($+1.34$) and the consumer price index ($+1.05$). With duration included, duration itself enters at $+1.23$, and the employment-variation rate remains the largest coefficient ($-2.51$). Month, Euribor, employment, and the price index move together across 2008--2010, so a large coefficient is not a clean partial effect of one series. The linear model and the tree agree on a weaker claim that is enough for this study: the score is carried by when the call happened, and by whether a previous campaign already succeeded, more than by who the client is.
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=0.48\textwidth]{../results/figures/tree_importance_no.png}\hfill
+\includegraphics[width=0.48\textwidth]{../results/figures/tree_importance_with.png}
+\caption{Impurity reduction for the trees selected on the random split. Left: pre-call features only. Right: the same grid with \texttt{duration} included. Client attributes such as job and education do not appear among the top cuts.}
+\label{fig:importance}
+\end{figure*}
+
+\subsection{Q1: tree against logistic regression}
+\label{sec:q1}
+
+Table~\ref{tab:main} is the random-split test. Without duration, logistic regression reaches precision-recall AUC 0.458 (interval 0.423 to 0.496) and the tree reaches 0.463 (0.428 to 0.500). The paired difference, tree minus logistic regression, is $+0.006$ with interval $-0.013$ to $+0.022$. The same comparison on ROC-AUC is $-0.003$ ($-0.016$ to $+0.009$), and on precision in the top 10\% it is $+0.002$ ($-0.026$ to $+0.032$). All three intervals cover zero.
+
+Both numbers are about four times the majority baseline of 0.113. That ratio is a statement about average precision. It is a different claim from the 4.6$\times$ lift in Section~\ref{sec:calling}, which is the subscription rate inside a fixed call budget divided by the base rate. The curves in Figure~\ref{fig:pr} show where the gain sits. Without duration, precision starts near 0.75 at very low recall and falls toward the base rate as recall grows. The tree's step-shaped curve and the logistic curve enclose similar areas. Nothing in the test pass supports a preference for the tree on this table once duration is gone.
+
+\begin{table}[t]
+\centering
+\caption{Random-split test precision-recall AUC. Brackets are 95\% bootstrap intervals. The majority baseline is 0.113 on this split.}
+\label{tab:main}
+\footnotesize
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{@{}lcc@{}}
+\toprule
+Features & Logistic regression & Decision tree \\
+\midrule
+Without duration & 0.458 [0.423, 0.496] & 0.463 [0.428, 0.500] \\
+With duration & 0.592 [0.558, 0.632] & 0.600 [0.565, 0.639] \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=\textwidth]{../results/figures/test_pr_and_gains.png}
+\caption{Random-split test. Left and center: precision-recall curves with and without duration. The dotted line is the majority baseline (0.113). Right: cumulative gains. The vertical line marks the top 10\% of scores. Curves that include duration rise faster because they use a feature the bank does not have before the call.}
+\label{fig:pr}
+\end{figure*}
+
+\subsection{Q2: what duration adds}
+\label{sec:q2}
+
+Adding duration lifts logistic regression from 0.458 to 0.592, a gain of 0.135 (0.100 to 0.175), and the tree from 0.463 to 0.600, a gain of 0.137 (0.101 to 0.175). Both intervals exclude zero. The difference between the two gains is $+0.002$ ($-0.031$ to $+0.038$). Duration helps both families by about the same amount. It does not unlock an interaction that only the tree can use.
+
+The leakage share makes the same point against the baseline. The with-duration logistic model sits 0.480 above the majority precision-recall AUC, and 0.135 of that gap appears only when duration is added, which is 28\% (interval 21\% to 35\%). The tree's share is the same 28\% (21\% to 35\%). The other part of the gap is real pre-call signal. A paper that quotes only the 0.59 figure is mixing a deployable ranker with a feature that is known once the call is over.
+
+ROC-AUC tells the same story in a metric that is less sensitive to the base rate. Without duration the random-split test ROC-AUC is 0.802 for logistic regression and 0.798 for the tree. With duration those numbers are 0.938 and 0.934. The gains are 0.136 and 0.135, and both intervals exclude zero. Figure~\ref{fig:pr} shows the practical version of this gap: the orange curves dominate the blue ones across most of the recall range, and the gains plot reaches nearly all subscribers after about 40\% of clients are called if duration is allowed. That plot is an upper bound on what a pre-call model can do, not a campaign plan.
+
+\subsection{Q3: a later campaign}
+\label{sec:q3}
+
+Table~\ref{tab:time} and Figure~\ref{fig:time} compare the shuffled test with the last 15\% of calls. Logistic regression without duration falls from 0.802 to 0.593 ROC-AUC, a drop of 0.208 (0.182 to 0.234). The tree falls from 0.798 to 0.557, a drop of 0.242 (0.216 to 0.265). With duration the drops are larger, 0.286 and 0.357, because the random-split scores were higher to begin with. Every interval excludes zero. The best chronological score without duration is 0.593, and the tree's 0.557 sits close to the diagonal at 0.5.
+
+Two facts keep this from being read as ``the features stopped working overnight.'' The last block's subscription rate is 38.5\%, against 5.6\% in the training block, so the label distribution moved, not only the covariates. The economic series that track the crisis also track the date, and month is both a feature and a clock. The chronological drop is evidence that a random split is an optimistic estimate of the next campaign. It is a stress test of a regime change, covering the later crisis months, rather than a typical month-to-month shift. The validation block already pointed the same way: the models selected there are smaller, and their validation ROC-AUC is well below the random-split figures.
+
+\begin{table}[t]
+\centering
+\caption{Test ROC-AUC under the two splits. The drop is random minus chronological. Every 95\% interval on the drop excludes zero.}
+\label{tab:time}
+\small
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{@{}llccc@{}}
+\toprule
+Model & Duration & Random & Time & Drop \\
+\midrule
+Log.\ reg. & no & 0.802 & 0.593 & 0.208 \\
+Log.\ reg. & yes & 0.938 & 0.652 & 0.286 \\
+Tree & no & 0.798 & 0.557 & 0.242 \\
+Tree & yes & 0.934 & 0.577 & 0.357 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\linewidth]{../results/figures/test_time_split_roc.png}
+\caption{Test ROC-AUC. Blue bars are the stratified random split. Orange bars are models trained on the earliest 70\% of calls and scored on the last 15\%. The dotted line is a random ranking. Intervals on the orange bars are 95\% bootstrap intervals.}
+\label{fig:time}
+\end{figure}
+
+\subsection{Calling the top 10\%}
+\label{sec:calling}
+
+A campaign manager needs a budget, not an area under a curve. On the random-split test we take the 618 clients with the highest scores, 10\% of the list. Table~\ref{tab:top10} reports precision, recall, and lift at that cutoff. Lift is precision divided by the base rate of 0.113.
+
+Without duration, logistic regression places 318 subscribers in those 618 calls: precision 0.515 (0.481 to 0.549), recall 0.457 (0.427 to 0.487), lift 4.57. The tree places 319: precision 0.516, recall 0.458, lift 4.58. Calling a random 618 clients would succeed about 11\% of the time and would cover 10\% of subscribers. The pre-call models cover roughly 46\% of subscribers, and about half of the calls in the selected tenth succeed. The right panel of Figure~\ref{fig:pr} is this curve. At the dashed line the pre-call models are far above the diagonal and far below the curves that are allowed to see duration.
+
+With duration the same budget reaches precision 0.613 (logistic regression) and 0.639 (tree), recall 0.545 and 0.568, and lifts of 5.4 and 5.7. Those rows are in the table because they bound the leakage. They are not a policy. The bank cannot sort the list by a call length it has not observed.
+
+The frozen max-F1 thresholds tell a different operating point from the top tenth, and they are easy to misread. On validation, logistic regression without duration has recall 0.23 at the F1-maximizing threshold: the probability cut that balances precision and recall calls only a thin slice of the list. The top-10\% rule spends a fixed budget and is the number we would hand to a campaign. The two rules answer different questions, and the paper's deployment claim uses the budget rule.
+
+\begin{table}[t]
+\centering
+\caption{Random-split test, calling the top 10\% (618 clients). Random calling has precision 0.113, recall 0.10, and lift 1.}
+\label{tab:top10}
+\small
+\setlength{\tabcolsep}{3.5pt}
+\begin{tabular}{@{}llccc@{}}
+\toprule
+Model & Duration & Precision & Recall & Lift \\
+\midrule
+Log.\ reg. & no & 0.515 & 0.457 & 4.57 \\
+Tree & no & 0.516 & 0.458 & 4.58 \\
+Log.\ reg. & yes & 0.613 & 0.545 & 5.44 \\
+Tree & yes & 0.639 & 0.568 & 5.67 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Who the models miss}
+\label{sec:fail}
+
+The test set contains 696 subscribers. At the frozen max-F1 thresholds of the pre-call models, logistic regression misses 320 of them (46.0\%) and the tree misses 265 (38.1\%). The overlap is almost complete: 261 subscribers are missed by both, which is 37.5\% of all subscribers and 82\% of the logistic misses. The Spearman correlation of the two score vectors is 0.65. The models are not failing on complementary slices of the list. They rank the same people highly and miss the same people.
+
+Table~\ref{tab:miss} compares those groups with the 5{,}481 non-subscribers on the same test rows. None of the 261 missed subscribers had been contacted in a previous campaign, and none had a previous successful outcome. Their median Euribor rate is 4.86 and their median employee count is 5{,}195.8, the same medians as the non-subscribers. About 70\% were reached on a cellular number, against 61\% of non-subscribers. The 372 subscribers both models catch are a different population: 37.9\% had been contacted before, 34.4\% had a previous success, the median Euribor is 0.86, the median employee count is 5{,}017.5, and 93.5\% were cellular contacts. The pre-call signal the models use is prior-campaign success and the economic conditions of the easier months. A first-time contact in a high-rate month is scored like a non-subscriber even when the client later subscribes. A new campaign is full of those first-time contacts, so this is the failure mode to plan for.
+
+\begin{table}[t]
+\centering
+\caption{Random-split test at the frozen max-F1 thresholds. Contacted means a previous campaign. Employees and Euribor are medians.}
+\label{tab:miss}
+\footnotesize
+\setlength{\tabcolsep}{2.5pt}
+\resizebox{\linewidth}{!}{%
+\begin{tabular}{@{}lrrrrr@{}}
+\toprule
+Group & $n$ & Contacted & Prior success & Employees & Euribor \\
+\midrule
+Caught by both & 372 & 0.379 & 0.344 & 5017.5 & 0.86 \\
+Missed by both & 261 & 0.000 & 0.000 & 5195.8 & 4.86 \\
+Non-subscribers & 5481 & 0.017 & 0.015 & 5195.8 & 4.86 \\
+\bottomrule
+\end{tabular}}
+\end{table}
+
+\section{Conclusion}
+\label{sec:conclusion}
+
+Three results are stable enough to act on. With only pre-call features, logistic regression and a tuned decision tree land on the same test precision-recall AUC, near 0.46 against a baseline of 0.113, and the bootstrap interval on the gap covers zero. Call duration adds about 0.135 to both models. That addition is leakage: the column is known only after the call, and it accounts for about 28\% of the with-duration lift over the baseline. A model trained on 2008--early 2009 and tested on later calls loses 0.21 to 0.36 ROC-AUC. For a bank that can call only a tenth of the list, the pre-call rankers still matter. About half of those calls reach a subscriber, and those calls cover about 46\% of subscribers, against 11\% precision and 10\% recall for a random tenth.
+
+The limits are the scope of the table. The records are one bank, one product, and one window that includes the late-2000s crisis. The last time block is an extreme change in the subscription rate, from 5.6\% in training to 38.5\% in test, so Q3 measures a regime change. Month and the economic indicators partly encode the date, so even the pre-call feature set is not a pure description of the client. We did not attach a euro cost to a call or a euro value to a subscription, so the top-10\% rule is a stand-in for a budget rather than an optimal threshold under a cost matrix. The model set is two families. A failure shared by both of them may move under a different function class, or it may be a limit of the features, which is what the missed-subscriber profile suggests.
+
+The next experiments follow those limits. A rolling chronological validation, retraining as each new month arrives, would show whether the Q3 drop shrinks when the model is allowed to see the recent past. A gradient-boosted tree would test whether the Q1 tie is specific to a single tree. A threshold chosen from the cost of a wasted call and the value of a subscription would replace the flat 10\% budget. Removing or residualizing the economic series that track the calendar would separate ``this client looks likely'' from ``this month was an easy month.''
+
+{
+\small
+\bibliographystyle{ieeenat_fullname}
+\bibliography{main}
+}
+
+\section*{Contribution}
+The code, experiments, and writing divide as follows. Hiram Chen built the cleaning pipeline, the frozen random split, the training-only preprocessor, and the majority baseline (\texttt{src/01\_data\_pipeline.ipynb}, \texttt{src/02\_baseline.ipynb}, \texttt{data/}). Braden Johnsen trained and tuned logistic regression, ran the duration comparison, and set the validation thresholds and top-10\% metrics (\texttt{src/03\_logistic\_regression.ipynb}, \texttt{src/05\_duration\_ablation.ipynb}, \texttt{src/06\_threshold\_topk.ipynb}). Patrick Liong set up the repository, tuned the decision tree, built the chronological split, and computed the bootstrap intervals (\texttt{src/04\_decision\_tree.ipynb}, \texttt{src/07\_time\_split.ipynb}, \texttt{src/08\_bootstrap\_intervals.ipynb}). All three members share \texttt{src/model\_utils.py}, the one-time test evaluation in \texttt{src/09\_final\_test\_evaluation.ipynb}, the presentation, and this report.
+
+Repository: \url{https://github.com/liongp/csci3345-bank-marketing}.
+
+\end{document}

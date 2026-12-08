@@ -96,3 +96,23 @@ We reran `01` to `09` from the raw CSV in a clean copy of the repository. Every 
 - **Braden Johnsen:** Logistic regression, duration ablation, threshold and top-10% metrics (`03`, `05`, `06`).
 - **Patrick Liong:** Repository setup, decision tree, time-split ablation, bootstrap intervals (`04`, `07`, `08`).
 - **All Members:** Final test evaluation (`09`), shared helpers (`model_utils.py`), the presentation, and the report.
+
+## Report
+
+A draft of the course report is in `report/` (`main.tex`, `main.bib`, and `main.pdf`). It uses the CVPR author-kit style (`cvpr.sty`, camera-ready rather than review). From that directory:
+
+```bash
+pdflatex main.tex
+```
+
+```bash
+bibtex main
+```
+
+```bash
+pdflatex main.tex
+```
+
+```bash
+pdflatex main.tex
+```
