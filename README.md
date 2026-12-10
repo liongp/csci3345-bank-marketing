@@ -116,3 +116,7 @@ pdflatex main.tex
 ```bash
 pdflatex main.tex
 ```
+
+## AI Disclosure
+
+This project used AI tools to assist with documentation, code formatting, and bug checking. All AI-generated content was reviewed and edited by the team to ensure accuracy and adherence to project requirements.
