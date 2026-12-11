@@ -1,4 +1,4 @@
-% CSCI 3345 final report draft.
+% CSCI 3345 final report.
 % Built on the CVPR author kit (final, non-anonymous option).
 
 \documentclass[10pt,twocolumn,letterpaper]{article}
@@ -38,6 +38,8 @@ We fix both issues in one comparison and ask three questions.
 The primary metric is precision-recall AUC, because the class is rare and the bank cares about the clients at the top of the ranking \cite{davis2006pr,saito2015pr}. ROC-AUC is the metric for Q3, because the subscription rate itself changes across time and precision-recall AUC moves with that rate \cite{fawcett2006roc}.
 
 The short answers, from a single pass over the test rows, are these. The tree and logistic regression tie once duration is removed. Duration adds about 0.14 precision-recall AUC to both models, and the extra gain for the tree is indistinguishable from zero. Every chronological test loses 0.21 to 0.36 ROC-AUC relative to the shuffled test. A pre-call ranking still concentrates subscribers: the top tenth of the list contains about 46\% of them.
+
+This study makes three contributions. First, a controlled leakage ablation: both model families are tuned and tested with and without \texttt{duration} under the same split and selection rule, and the inflation is reported with paired bootstrap intervals. Second, a chronological evaluation that retunes every model on the earliest calls and scores it on the latest ones, which measures how optimistic a shuffled holdout is for this table. Third, an analysis of where the pre-call models fail, showing that both families miss the same subscribers, together with a top-10\% calling rule that turns the ranking into a campaign decision. The code, frozen splits, and saved runs are public, and the test rows are scored once, in a single notebook.
 
 \section{Related work}
 \label{sec:related}
@@ -231,7 +233,7 @@ Without duration, logistic regression places 318 subscribers in those 618 calls:
 
 With duration the same budget reaches precision 0.613 (logistic regression) and 0.639 (tree), recall 0.545 and 0.568, and lifts of 5.4 and 5.7. Those rows are in the table because they bound the leakage. They are not a policy. The bank cannot sort the list by a call length it has not observed.
 
-The frozen max-F1 thresholds tell a different operating point from the top tenth, and they are easy to misread. On validation, logistic regression without duration has recall 0.23 at the F1-maximizing threshold: the probability cut that balances precision and recall calls only a thin slice of the list. The top-10\% rule spends a fixed budget and is the number we would hand to a campaign. The two rules answer different questions, and the paper's deployment claim uses the budget rule.
+The frozen max-F1 thresholds give a second operating point, and they show why the default cut of 0.5 is the wrong one. On validation, logistic regression without duration flags only 3.8\% of clients at 0.5 and finds 23\% of subscribers. Its F1-maximizing threshold is much lower, 0.230, and flags 13.3\% of clients with recall 0.53. Applied unchanged to the test rows, that threshold flags 12.8\% of clients with precision 0.477, recall 0.540, and F1 0.506. The tree's frozen threshold of 0.202 flags 15.7\% with precision 0.444, recall 0.619, and F1 0.517. Both test F1 scores are slightly above their validation values (0.489 and 0.497), so the thresholds transfer. Both thresholds call somewhat more than a tenth of the list, but that call volume falls out of the score scale rather than being chosen. The top-10\% rule fixes the budget directly, so it is the number we would hand to a campaign and the one the paper's deployment claim uses.
 
 \begin{table}[t]
 \centering
@@ -292,7 +294,11 @@ The next experiments follow those limits. A rolling chronological validation, re
 }
 
 \section*{Contribution}
-The code and experiments divide as follows. Hiram Chen built the cleaning pipeline, the frozen random split, the training-only preprocessor, and the majority baseline (\texttt{src/01\_data\_pipeline.ipynb}, \texttt{src/02\_baseline.ipynb}, \texttt{data/}). Braden Johnsen trained and tuned logistic regression, ran the duration comparison, and set the validation thresholds and top-10\% metrics (\texttt{src/03\_logistic\_regression.ipynb}, \texttt{src/05\_duration\_ablation.ipynb}, \texttt{src/06\_threshold\_topk.ipynb}). Patrick Liong set up the repository, tuned the decision tree, built the chronological split, and computed the bootstrap intervals (\texttt{src/04\_decision\_tree.ipynb}, \texttt{src/07\_time\_split.ipynb}, \texttt{src/08\_bootstrap\_intervals.ipynb}). All three members share \texttt{src/model\_utils.py}, the one-time test evaluation in \texttt{src/09\_final\_test\_evaluation.ipynb}, the presentation, and this report.
+The code and experiments divide as follows. Hiram Chen built the cleaning pipeline, the frozen random split, the training-only preprocessor, and the majority baseline (\texttt{src/01\_data\_pipeline.ipynb}, \texttt{src/02\_baseline.ipynb}, \texttt{data/}). Braden Johnsen trained and tuned logistic regression, ran the duration comparison, and set the validation thresholds and top-10\% metrics (\texttt{src/03\_logistic\_regression.ipynb}, \texttt{src/05\_duration\_ablation.ipynb}, \texttt{src/06\_threshold\_topk.ipynb}). Patrick Liong set up the repository, tuned the decision tree, built the chronological split, and computed the bootstrap intervals (\texttt{src/04\_decision\_tree.ipynb}, \texttt{src/07\_time\_split.ipynb}, \texttt{src/08\_bootstrap\_intervals.ipynb}). All three members share \texttt{src/model\_utils.py}, the one-time test evaluation in \texttt{src/09\_final\_test\_evaluation.ipynb}, and the presentation.
+
+The writing follows the same division: each member wrote the method and results text for their own part. Hiram Chen wrote the data, preprocessing, and split descriptions (Sections~\ref{sec:data} and~\ref{sec:splits}) and the baseline. Braden Johnsen wrote the logistic regression text, the duration results (Section~\ref{sec:q2}), and the threshold and top-10\% analysis (Section~\ref{sec:calling}). Patrick Liong wrote the decision tree text, the bootstrap procedure, and the chronological results (Section~\ref{sec:q3}). The abstract, introduction, related work, and conclusion were written jointly.
+
+AI tools: we used AI tools to help write documentation and README files, format code, and check code for bugs. We reviewed all AI-assisted output and verified the code, analysis, and claims ourselves.
 
 Repository: \url{https://github.com/liongp/csci3345-bank-marketing}.
 

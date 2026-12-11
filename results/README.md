@@ -127,7 +127,7 @@ Top 10% of scored test clients (k = 618):
 | Logistic regression | without duration | 318 | 0.515 [0.481, 0.549] | 0.457 [0.427, 0.487] | 4.6 |
 | Logistic regression | with duration | 379 | 0.613 [0.579, 0.644] | 0.545 [0.514, 0.572] | 5.4 |
 | Decision tree | without duration | 319 | 0.516 [0.485, 0.552] | 0.458 [0.431, 0.490] | 4.6 |
-| Decision tree | with duration | 395 | 0.639 [0.602, 0.668] | 0.567 [0.535, 0.593] | 5.7 |
+| Decision tree | with duration | 395 | 0.639 [0.602, 0.668] | 0.568 [0.534, 0.593] | 5.7 |
 
 ### Q1: tree vs logistic regression (without duration)
 

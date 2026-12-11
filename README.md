@@ -65,7 +65,13 @@ source .venv/bin/activate
 pip install -r requirements.txt
 ```
 
-To run a notebook:
+To reproduce every result from the raw CSV, run all nine notebooks in order from the repository root (about two minutes on a laptop CPU):
+
+```bash
+for nb in src/0*.ipynb; do jupyter nbconvert --to notebook --execute --inplace "$nb" || break; done
+```
+
+To rerun a single notebook, for example only the final test evaluation:
 
 ```bash
 jupyter nbconvert --to notebook --execute --inplace src/09_final_test_evaluation.ipynb
@@ -95,11 +101,12 @@ We reran `01` to `09` from the raw CSV in a clean copy of the repository. Every 
 - **Hiram Chen:** Data pipeline, cleaning, splits, preprocessing fitted on training rows, majority baseline (`01`, `02`, `data/`).
 - **Braden Johnsen:** Logistic regression, duration ablation, threshold and top-10% metrics (`03`, `05`, `06`).
 - **Patrick Liong:** Repository setup, decision tree, time-split ablation, bootstrap intervals (`04`, `07`, `08`).
-- **All Members:** Final test evaluation (`09`), shared helpers (`model_utils.py`), the presentation, and the report.
+- **All Members:** Final test evaluation (`09`), shared helpers (`model_utils.py`), and the presentation.
+- **Report writing:** Each member wrote the method and results text for their own notebooks; the abstract, introduction, related work, and conclusion were written jointly.
 
 ## Report
 
-A draft of the course report is in `report/` (`main.tex`, `main.bib`, and `main.pdf`). It uses the CVPR author-kit style (`cvpr.sty`, camera-ready rather than review). From that directory:
+The final report is in `report/` (`main.tex`, `main.bib`, and the compiled `main.pdf`). It uses the CVPR author-kit style (`cvpr.sty`, camera-ready rather than review). The figures are read from `../results/figures/`, so keep `results/` next to `report/` when compiling, including on Overleaf. From the `report/` directory:
 
 ```bash
 pdflatex main.tex
@@ -117,6 +124,10 @@ pdflatex main.tex
 pdflatex main.tex
 ```
 
+## Presentation
+
+The slides from the in-class presentation are in `presentation/csci3345-final-presentation.pdf`.
+
 ## AI Disclosure
 
-This project used AI tools to assist with documentation, code formatting, and bug checking. All AI-generated content was reviewed and edited by the team to ensure accuracy and adherence to project requirements.
+We used AI tools to help write documentation and README files, format code, and check code for bugs. All AI-generated content was reviewed and edited by the team, and we verified the code, analysis, and claims ourselves.
